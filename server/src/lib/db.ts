@@ -127,6 +127,21 @@ CREATE TABLE IF NOT EXISTS messages (
 
 CREATE INDEX IF NOT EXISTS idx_channels_studio ON channels(studio_id);
 CREATE INDEX IF NOT EXISTS idx_messages_channel ON messages(channel_id, created_at);
+
+CREATE TABLE IF NOT EXISTS summaries (
+  id TEXT PRIMARY KEY,
+  recording_id TEXT NOT NULL UNIQUE REFERENCES recordings(id) ON DELETE CASCADE,
+  session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  status TEXT NOT NULL DEFAULT 'queued', -- queued | processing | ready | failed
+  provider TEXT NOT NULL DEFAULT 'llm',
+  model TEXT,
+  summary_md TEXT,
+  action_items_json TEXT,
+  error TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_summaries_recording ON summaries(recording_id);
 `);
 
 // Additive migrations for databases created before these columns existed.
@@ -248,6 +263,20 @@ export type RecordingRow = {
   started_at_ms: number;
   stopped_at_ms: number | null;
   status: string;
+};
+
+export type SummaryRow = {
+  id: string;
+  recording_id: string;
+  session_id: string;
+  status: string;
+  provider: string;
+  model: string | null;
+  summary_md: string | null;
+  action_items_json: string | null;
+  error: string | null;
+  created_at: number;
+  updated_at: number;
 };
 
 export type TrackRow = {

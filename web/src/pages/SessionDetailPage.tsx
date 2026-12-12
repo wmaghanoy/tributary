@@ -9,6 +9,7 @@ import {
   type Track,
   type TranscriptSegment,
   type TranscriptSummary,
+  type Summary,
 } from "../lib/api";
 import { Badge, Button, Card, formatBytes, formatDuration, statusTone } from "../components/ui";
 
@@ -39,6 +40,97 @@ function TranscriptViewer({ recordingId }: { recordingId: string }) {
           </span>
         </div>
       ))}
+    </div>
+  );
+}
+
+function SummaryCard({ recordingId }: { recordingId: string }) {
+  const [summary, setSummary] = useState<Summary | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const res = await api<{ summary: Summary }>(`/api/recordings/${recordingId}/summary`);
+      setSummary(res.summary);
+    } catch {
+      setSummary(null);
+    } finally {
+      setLoaded(true);
+    }
+  }, [recordingId]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const active = !!summary && ["queued", "processing"].includes(summary.status);
+  useEffect(() => {
+    if (!active) return;
+    const timer = setInterval(() => void load(), 4000);
+    return () => clearInterval(timer);
+  }, [active, load]);
+
+  const generate = async () => {
+    setBusy(true);
+    try {
+      await api(`/api/recordings/${recordingId}/summary`, { method: "POST" });
+      await load();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!loaded) return null;
+  return (
+    <div className="mt-3 rounded-2xl bg-panel-2 p-3 ring-1 ring-edge">
+      <div className="flex items-center justify-between gap-2">
+        <h4 className="text-xs font-semibold uppercase tracking-wider text-gray-500">
+          AI summary
+        </h4>
+        <button
+          className="text-xs text-accent-2 hover:underline disabled:text-gray-600"
+          disabled={busy || active}
+          onClick={() => void generate()}
+        >
+          {summary ? "Regenerate" : "Generate summary"}
+        </button>
+      </div>
+      {!summary && (
+        <p className="mt-2 text-xs text-gray-500">
+          No summary yet — generate one from the transcript.
+        </p>
+      )}
+      {active && <p className="mt-2 text-xs text-gray-400">Summarizing…</p>}
+      {summary?.status === "ready" && (
+        <div className="mt-2">
+          <p className="whitespace-pre-wrap text-sm text-gray-200">{summary.summary_md}</p>
+          {summary.action_items.length > 0 && (
+            <div className="mt-3">
+              <h5 className="text-xs font-semibold text-gray-400">Action items</h5>
+              <ul className="mt-1 flex flex-col gap-1">
+                {summary.action_items.map((a, i) => (
+                  <li key={i} className="flex gap-2 text-sm text-gray-200">
+                    <span className="text-accent-2">☐</span>
+                    <span>
+                      {a.text}
+                      {a.owner && <span className="text-gray-500"> — {a.owner}</span>}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {summary.model && (
+            <p className="mt-2 text-[10px] text-gray-600">model: {summary.model}</p>
+          )}
+        </div>
+      )}
+      {summary?.status === "failed" && (
+        <p className="mt-2 text-xs text-rec" title={summary.error ?? undefined}>
+          Summary failed: {summary.error}
+        </p>
+      )}
     </div>
   );
 }
@@ -378,6 +470,9 @@ export function SessionDetailPage() {
                   </div>
                 )}
               </div>
+            )}
+            {transcript?.status === "ready" && (
+              <SummaryCard recordingId={recording.id} />
             )}
             {recExports.length > 0 && (
               <div className="mt-3 flex flex-col gap-2">

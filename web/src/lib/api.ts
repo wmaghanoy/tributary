@@ -72,6 +72,20 @@ export type ChannelMessage = {
   session_id: string | null;
   created_at: number;
 };
+export type ActionItem = { text: string; owner: string | null };
+export type Summary = {
+  id: string;
+  recording_id: string;
+  session_id: string;
+  status: string;
+  provider: string;
+  model: string | null;
+  summary_md: string | null;
+  action_items: ActionItem[];
+  error: string | null;
+  created_at: number;
+  updated_at: number;
+};
 export type Recording = {
   id: string;
   session_id: string;

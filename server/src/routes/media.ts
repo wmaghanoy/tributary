@@ -4,6 +4,7 @@ import {
   db,
   type ExportRow,
   type RecordingRow,
+  type SummaryRow,
   type TrackRow,
   type TranscriptRow,
   type TranscriptSegment,
@@ -12,6 +13,7 @@ import { newId, requireUser } from "../lib/auth.js";
 import { enhancedWavPath, exportPath, mp4TrackPath, rawTrackPath, wavTrackPath } from "../lib/storage.js";
 import { queueEnhanceTrack, queueMixedExport, reprocessTrack } from "../jobs/pipeline.js";
 import { queueTranscription, renderTranscript } from "../jobs/transcribe.js";
+import { queueSummary } from "../jobs/summarize.js";
 import { buildFcpXml } from "../lib/fcpxml.js";
 import { trackDownloadBase } from "../lib/filenames.js";
 
@@ -278,6 +280,38 @@ export function registerMediaRoutes(app: FastifyInstance): void {
         segments_json: undefined,
       },
     };
+  });
+
+  // ---- Summaries (Phase 2) ----
+  app.get("/api/recordings/:recordingId/summary", async (req, reply) => {
+    const user = requireUser(req, reply);
+    if (!user) return;
+    const { recordingId } = req.params as { recordingId: string };
+    if (!recordingOwnedByUser(recordingId, user.id)) {
+      return reply.code(404).send({ error: "Recording not found" });
+    }
+    const summary = db
+      .prepare("SELECT * FROM summaries WHERE recording_id = ?")
+      .get(recordingId) as SummaryRow | undefined;
+    if (!summary) return reply.code(404).send({ error: "No summary yet" });
+    return {
+      summary: {
+        ...summary,
+        action_items: summary.action_items_json ? JSON.parse(summary.action_items_json) : [],
+        action_items_json: undefined,
+      },
+    };
+  });
+
+  // Queue (or re-queue) the summary for a recording.
+  app.post("/api/recordings/:recordingId/summary", async (req, reply) => {
+    const user = requireUser(req, reply);
+    if (!user) return;
+    const { recordingId } = req.params as { recordingId: string };
+    const recording = recordingOwnedByUser(recordingId, user.id);
+    if (!recording) return reply.code(404).send({ error: "Recording not found" });
+    const summary = queueSummary(recordingId, recording.session_id);
+    return { summary };
   });
 
   // Premiere/FCP-compatible timeline referencing the downloaded track files.

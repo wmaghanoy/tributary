@@ -14,6 +14,7 @@ import { newId } from "../lib/ids.js";
 import { DATA_DIR, wavTrackPath } from "../lib/storage.js";
 import { broadcast } from "../lib/rooms.js";
 import { enqueue } from "./pipeline.js";
+import { queueSummary } from "./summarize.js";
 
 const WHISPER_CLI = process.env.WHISPER_CLI ?? "whisper-cli";
 const MODEL_PATH =
@@ -167,6 +168,11 @@ async function transcribeRecording(transcriptId: string): Promise<void> {
       words_json: JSON.stringify(allWords),
       error: null,
     });
+
+    // Phase 2: feed the finished transcript to the summarizer.
+    if (process.env.SUMMARY_DISABLED !== "1") {
+      queueSummary(transcript.recording_id, transcript.session_id);
+    }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.error(`[transcribe] ${transcriptId} failed:`, message);
