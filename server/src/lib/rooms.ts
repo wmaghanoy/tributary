@@ -2,6 +2,7 @@ import type { WebSocket } from "ws";
 import { db, type ParticipantRow, type RecordingRow, type SessionRow } from "./db.js";
 import { newId } from "./ids.js";
 import { maybeAutoRecord, stopRecording } from "./recording.js";
+import { maybeAgentRespond, pushChatHistory } from "./agent.js";
 
 /** How many participants can be in the live room at once (Riverside parity). */
 export const MAX_ROOM_PARTICIPANTS = 10;
@@ -276,6 +277,11 @@ export function handleClientMessage(client: Client, raw: string): void {
            VALUES (?, ?, ?, ?, ?, ?, ?)`
         ).run(newId(), sess.channel_id, part?.user_id ?? null, client.name, text, client.sessionId, at);
       }
+      // Phase 4: the AI agent may answer commands and @mentions in the room.
+      pushChatHistory(client.sessionId, { name: client.name, text, at });
+      void maybeAgentRespond(client, text).catch((err) =>
+        console.error("[agent] failed:", err instanceof Error ? err.message : err)
+      );
       break;
     }
     case "upload":

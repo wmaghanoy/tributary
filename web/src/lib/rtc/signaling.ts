@@ -10,7 +10,7 @@ export type Peer = {
   upload: UploadHealth | null;
 };
 
-export type ChatMessage = { from: string; name: string; text: string; at: number };
+export type ChatMessage = { from: string; name: string; text: string; at: number; agent?: boolean };
 
 export type WelcomeExtras = {
   teleprompter: string | null;

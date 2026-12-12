@@ -44,13 +44,22 @@ export function ChatPanel({
               <div className={`flex max-w-[85%] flex-col ${mine ? "items-end" : "items-start"}`}>
                 <div className="text-xs text-gray-400">
                   {mine ? "You" : m.name}{" "}
+                  {m.agent && (
+                    <span className="rounded bg-accent/30 px-1 text-[10px] font-semibold text-accent">
+                      AI
+                    </span>
+                  )}{" "}
                   <span className="text-gray-600">
                     {new Date(m.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
                   </span>
                 </div>
                 <div
                   className={`mt-1 whitespace-pre-wrap rounded-2xl px-3 py-2 text-sm text-gray-100 ${
-                    mine ? "bg-accent/20" : "bg-panel-2"
+                    m.agent
+                      ? "border border-accent/40 bg-accent/10"
+                      : mine
+                        ? "bg-accent/20"
+                        : "bg-panel-2"
                   }`}
                 >
                   {m.text}
@@ -63,7 +72,7 @@ export function ChatPanel({
       <div className="flex gap-2 border-t border-edge p-3">
         <Input
           value={draft}
-          placeholder="Message everyone…"
+          placeholder="Message… or @mention the AI"
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && send()}
         />
