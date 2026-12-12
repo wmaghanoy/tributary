@@ -17,6 +17,8 @@ export class ProgramStreamer {
   private audioCtx = new AudioContext({ sampleRate: 48000 });
   private audioDest = this.audioCtx.createMediaStreamDestination();
   private audioSources = new Map<MediaStream, MediaStreamAudioSourceNode>();
+  /** Audio track id each source node was bound to — detects in-call mic switches. */
+  private audioTrackIds = new Map<MediaStream, string | null>();
   private videoEls = new Map<MediaStream, HTMLVideoElement>();
   private recorder: MediaRecorder | null = null;
   private ws: WebSocket | null = null;
@@ -104,6 +106,7 @@ export class ProgramStreamer {
       if (!liveStreams.has(stream)) {
         node.disconnect();
         this.audioSources.delete(stream);
+        this.audioTrackIds.delete(stream);
       }
     }
     for (const source of sources) {
@@ -115,10 +118,18 @@ export class ProgramStreamer {
         void el.play().catch(() => {});
         this.videoEls.set(source.stream, el);
       }
-      if (!this.audioSources.has(source.stream) && source.stream.getAudioTracks().length > 0) {
+      const audioTrackId = source.stream.getAudioTracks()[0]?.id ?? null;
+      const existingNode = this.audioSources.get(source.stream);
+      if (
+        audioTrackId !== null &&
+        (!existingNode || this.audioTrackIds.get(source.stream) !== audioTrackId)
+      ) {
+        // (Re)bind whenever the stream's audio track changes (in-call mic switch).
+        existingNode?.disconnect();
         const node = this.audioCtx.createMediaStreamSource(source.stream);
         node.connect(this.audioDest);
         this.audioSources.set(source.stream, node);
+        this.audioTrackIds.set(source.stream, audioTrackId);
       }
     }
   }

@@ -25,6 +25,9 @@ export function useRoom(config: RoomConfig) {
   const [peers, setPeers] = useState<Map<string, RoomPeer>>(new Map());
   const [chat, setChat] = useState<ChatMessage[]>([]);
   const [micOn, setMicOn] = useState(true);
+  const [micDeviceId, setMicDeviceId] = useState<string>(
+    () => config.cameraStream.getAudioTracks()[0]?.getSettings().deviceId ?? ""
+  );
   const [camOn, setCamOn] = useState(true);
   const [screenStream, setScreenStream] = useState<MediaStream | null>(null);
   const [recording, setRecording] = useState<RecordingState>(null);
@@ -247,6 +250,43 @@ export function useRoom(config: RoomConfig) {
     sendState();
   }, [config.cameraStream, sendState]);
 
+  /**
+   * In-call microphone switch: grab the new device, swap the track inside the
+   * shared camera stream, and re-point every consumer (mesh peers, LiveKit,
+   * local recorder, program streamer) without dropping the call. An empty
+   * deviceId means "system default".
+   */
+  const switchMicrophone = useCallback(
+    async (deviceId: string) => {
+      const stream = config.cameraStream;
+      const oldTrack = stream.getAudioTracks()[0] ?? null;
+      let fresh: MediaStream;
+      try {
+        fresh = await navigator.mediaDevices.getUserMedia({
+          audio: deviceId
+            ? { deviceId: { exact: deviceId }, echoCancellation: true, noiseSuppression: true }
+            : { echoCancellation: true, noiseSuppression: true },
+        });
+      } catch {
+        setError("Could not switch to that microphone.");
+        return;
+      }
+      const newTrack = fresh.getAudioTracks()[0];
+      if (!newTrack) return;
+      newTrack.enabled = oldTrack ? oldTrack.enabled : true;
+      if (oldTrack) {
+        stream.removeTrack(oldTrack);
+        oldTrack.stop();
+      }
+      stream.addTrack(newTrack);
+      setMicDeviceId(deviceId);
+      peerManagerRef.current?.replaceCameraAudioTrack(newTrack);
+      if (oldTrack) void livekitRef.current?.replaceMicrophone(oldTrack, newTrack);
+      engineRef.current?.replaceMicrophoneSource(stream);
+    },
+    [config.cameraStream]
+  );
+
   const stopShare = useCallback(() => {
     engineRef.current?.stopTracksOfKind("screen");
     const stream = screenStreamRef.current;
@@ -377,6 +417,8 @@ export function useRoom(config: RoomConfig) {
     chat,
     sendChat,
     micOn,
+    micDeviceId,
+    switchMicrophone,
     camOn,
     toggleMic,
     toggleCam,

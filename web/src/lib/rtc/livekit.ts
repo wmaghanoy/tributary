@@ -120,6 +120,13 @@ export class LiveKitManager {
     if (this.room.state === "connected") void this.publishStreams();
   }
 
+  /** Swap the published microphone track (in-call device switch). */
+  async replaceMicrophone(oldTrack: MediaStreamTrack, newTrack: MediaStreamTrack): Promise<void> {
+    if (this.room.state !== "connected") return;
+    await this.room.localParticipant.unpublishTrack(oldTrack).catch(() => {});
+    await this.room.localParticipant.publishTrack(newTrack, { source: Track.Source.Microphone });
+  }
+
   async setScreenStream(stream: MediaStream | null): Promise<void> {
     if (!stream && this.screenStream) {
       for (const track of this.screenStream.getTracks()) {

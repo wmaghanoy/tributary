@@ -81,6 +81,19 @@ export class PcmRecorder {
     this.onstart?.();
   }
 
+  /**
+   * Rebind the capture source after the stream's audio track was swapped
+   * (in-call microphone switch). The worklet node stays connected; only the
+   * stream source is rebuilt so it picks up the new track.
+   */
+  replaceAudioSource(stream: MediaStream): void {
+    if (!this.started || this.stopped || !this.node) return;
+    this.stream = stream;
+    this.source?.disconnect();
+    this.source = this.ctx.createMediaStreamSource(stream);
+    this.source.connect(this.node);
+  }
+
   stop(): void {
     if (this.stopped) return;
     this.stopped = true;

@@ -291,6 +291,19 @@ export class RecordingEngine {
     }
   }
 
+  /**
+   * In-call microphone switch: rebind the uncompressed recorder to the same
+   * stream object whose audio track was replaced. The compressed MediaRecorder
+   * follows the stream's track list automatically.
+   */
+  replaceMicrophoneSource(stream: MediaStream): void {
+    for (const entry of this.active.values()) {
+      if (entry.kind === "pcm" && entry.recorder instanceof PcmRecorder) {
+        entry.recorder.replaceAudioSource(stream);
+      }
+    }
+  }
+
   /** Stop the screen-share track only (share ended while recording continues). */
   stopTracksOfKind(kind: "camera" | "screen" | "pcm"): void {
     for (const entry of this.active.values()) {

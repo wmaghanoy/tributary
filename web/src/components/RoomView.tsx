@@ -73,6 +73,26 @@ export function RoomView({
   const [countdownLeft, setCountdownLeft] = useState<number | null>(null);
   const [livePromptOpen, setLivePromptOpen] = useState(false);
   const [rtmpUrl, setRtmpUrl] = useState("");
+  const [micDevices, setMicDevices] = useState<MediaDeviceInfo[]>([]);
+
+  // In-call microphone device list; refreshes when devices plug/unplug.
+  useEffect(() => {
+    let alive = true;
+    const refresh = () => {
+      void navigator.mediaDevices
+        .enumerateDevices()
+        .then((list) => {
+          if (alive) setMicDevices(list.filter((d) => d.kind === "audioinput" && d.deviceId));
+        })
+        .catch(() => {});
+    };
+    refresh();
+    navigator.mediaDevices.addEventListener("devicechange", refresh);
+    return () => {
+      alive = false;
+      navigator.mediaDevices.removeEventListener("devicechange", refresh);
+    };
+  }, []);
 
   useEffect(() => {
     if (!room.recording) return;
@@ -309,6 +329,20 @@ export function RoomView({
             active={room.micOn}
             onClick={room.toggleMic}
           />
+          <select
+            value={room.micDeviceId}
+            onChange={(e) => void room.switchMicrophone(e.target.value)}
+            title="Microphone"
+            aria-label="Microphone"
+            className="max-w-[150px] self-center truncate rounded-lg bg-panel-2 px-2 py-1.5 text-xs text-gray-300 ring-1 ring-edge focus:outline-none"
+          >
+            <option value="">System default mic</option>
+            {micDevices.map((d, i) => (
+              <option key={d.deviceId} value={d.deviceId}>
+                {d.label || `Microphone ${i + 1}`}
+              </option>
+            ))}
+          </select>
           <ControlButton
             label={room.camOn ? "Cam off" : "Cam on"}
             icon={room.camOn ? <CamIcon /> : <CamOffIcon />}

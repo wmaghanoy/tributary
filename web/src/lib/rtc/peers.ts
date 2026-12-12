@@ -85,6 +85,15 @@ export class PeerManager {
     this.announceStreams();
   }
 
+  /** Swap the microphone track on every live connection in place — no renegotiation. */
+  replaceCameraAudioTrack(newTrack: MediaStreamTrack): void {
+    for (const conn of this.peers.values()) {
+      for (const sender of conn.pc.getSenders()) {
+        if (sender.track?.kind === "audio") void sender.replaceTrack(newTrack);
+      }
+    }
+  }
+
   addPeer(participantId: string): void {
     if (this.peers.has(participantId)) return;
     const polite = this.selfId < participantId;
