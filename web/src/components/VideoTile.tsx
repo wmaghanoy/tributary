@@ -10,6 +10,7 @@ export function VideoTile({
   micOn,
   camOn,
   isSelf,
+  mirror,
   upload,
   large,
   onHostMute,
@@ -20,6 +21,8 @@ export function VideoTile({
   micOn?: boolean;
   camOn?: boolean;
   isSelf?: boolean;
+  /** Mirror the video horizontally (selfie view). Screen shares must NOT set this — text would read backwards. */
+  mirror?: boolean;
   upload?: UploadHealth | null;
   large?: boolean;
   /** Present when the local user is a host viewing a guest tile. */
@@ -56,7 +59,7 @@ export function VideoTile({
           autoPlay
           playsInline
           muted={muted || isSelf}
-          className={`h-full w-full object-cover ${isSelf ? "scale-x-[-1]" : ""} ${
+          className={`h-full w-full object-cover ${mirror ? "scale-x-[-1]" : ""} ${
             camOn === false ? "hidden" : ""
           }`}
         />

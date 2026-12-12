@@ -260,6 +260,7 @@ export function RoomView({
               stream={config.cameraStream}
               name={config.participant.name}
               isSelf
+              mirror
               micOn={room.micOn}
               camOn={room.camOn}
               upload={room.myUpload}
