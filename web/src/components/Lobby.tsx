@@ -50,6 +50,17 @@ export function Lobby({
     async function acquire() {
       streamRef.current?.getTracks().forEach((t) => t.stop());
       setPermissionError(null);
+      // Enumerate devices independently of stream acquisition — a missing or
+      // broken camera must not hide the microphone options.
+      try {
+        const devices = await listDevices();
+        if (!cancelled) {
+          setCameras(devices.cameras);
+          setMicrophones(devices.microphones);
+        }
+      } catch {
+        // keep the previous lists; the stream error below explains the failure
+      }
       try {
         const media = await navigator.mediaDevices.getUserMedia(buildConstraints(settings));
         if (cancelled) {
@@ -59,16 +70,34 @@ export function Lobby({
         streamRef.current = media;
         setStream(media);
         cleanupMeter = watchMicLevel(media, setMicLevel);
-        const devices = await listDevices();
-        if (!cancelled) {
-          setCameras(devices.cameras);
-          setMicrophones(devices.microphones);
-        }
       } catch (err) {
-        if (!cancelled) {
+        if (cancelled) return;
+        const denied = err instanceof DOMException && err.name === "NotAllowedError";
+        // The camera may be dead while the mic is fine — retry audio-only so
+        // the user can still join (and record) with just their microphone.
+        let media: MediaStream | null = null;
+        if (!denied) {
+          try {
+            media = await navigator.mediaDevices.getUserMedia({ audio: true });
+          } catch {
+            media = null;
+          }
+        }
+        if (cancelled) {
+          media?.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        if (media) {
+          streamRef.current = media;
+          setStream(media);
+          cleanupMeter = watchMicLevel(media, setMicLevel);
+          setPermissionError(
+            `Camera unavailable (${err instanceof Error ? err.message : String(err)}) — continuing with microphone only.`
+          );
+        } else {
           setStream(null);
           setPermissionError(
-            err instanceof DOMException && err.name === "NotAllowedError"
+            denied
               ? "Camera/microphone permission was denied. Allow access in your browser's site settings, then reload."
               : `Could not access devices: ${err instanceof Error ? err.message : String(err)}`
           );
@@ -108,7 +137,7 @@ export function Lobby({
     <div className="mx-auto flex min-h-screen max-w-4xl flex-col gap-6 p-6 md:flex-row md:items-center">
       <div className="flex-1">
         <div className="relative overflow-hidden rounded-2xl bg-panel-2 ring-1 ring-edge" style={{ aspectRatio: "16/9" }}>
-          {stream && preset !== "audio" ? (
+          {stream && preset !== "audio" && stream.getVideoTracks().length > 0 ? (
             <video ref={videoRef} autoPlay playsInline muted className="h-full w-full scale-x-[-1] object-cover" />
           ) : (
             <div className="flex h-full items-center justify-center text-sm text-gray-500">
