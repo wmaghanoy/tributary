@@ -10,6 +10,7 @@ import "./lib/db.js";
 import { registerAuthRoutes } from "./routes/auth.js";
 import { registerStudioRoutes } from "./routes/studios.js";
 import { registerChannelRoutes } from "./routes/channels.js";
+import { registerMemoryRoutes } from "./routes/memory.js";
 import { registerSessionRoutes } from "./routes/sessions.js";
 import { registerTrackRoutes } from "./routes/tracks.js";
 import { registerMediaRoutes } from "./routes/media.js";
@@ -43,6 +44,7 @@ await app.register(fastifyWebsocket, {
 registerAuthRoutes(app);
 registerStudioRoutes(app);
 registerChannelRoutes(app);
+registerMemoryRoutes(app);
 registerSessionRoutes(app);
 registerTrackRoutes(app);
 registerMediaRoutes(app);

@@ -1,7 +1,21 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { api, type Channel, type Session, type Studio, type StudioMember } from "../lib/api";
+import {
+  api,
+  type Channel,
+  type MemoryItem,
+  type Session,
+  type Studio,
+  type StudioMember,
+} from "../lib/api";
 import { Badge, Button, Card, Input, Select, statusTone } from "../components/ui";
+
+const MEMORY_TONES: Record<string, "blue" | "green" | "yellow" | "gray"> = {
+  fact: "blue",
+  decision: "green",
+  action: "yellow",
+  note: "gray",
+};
 
 export function StudioPage() {
   const { studioId } = useParams<{ studioId: string }>();
@@ -17,6 +31,9 @@ export function StudioPage() {
   const [channels, setChannels] = useState<Channel[]>([]);
   const [channelName, setChannelName] = useState("");
   const [channelTopic, setChannelTopic] = useState("");
+  const [memories, setMemories] = useState<MemoryItem[]>([]);
+  const [memContent, setMemContent] = useState("");
+  const [memCategory, setMemCategory] = useState("note");
 
   const load = async () => {
     const res = await api<{ studio: Studio; sessions: Session[]; role: string }>(
@@ -29,6 +46,10 @@ export function StudioPage() {
     setMembers(m.members);
     const c = await api<{ channels: Channel[] }>(`/api/studios/${studioId}/channels`);
     setChannels(c.channels);
+    const mem = await api<{ memories: MemoryItem[] }>(`/api/studios/${studioId}/memory`).catch(
+      () => ({ memories: [] as MemoryItem[] })
+    );
+    setMemories(mem.memories);
   };
 
   const addMember = async () => {
@@ -74,6 +95,27 @@ export function StudioPage() {
     } finally {
       setBusy(false);
     }
+  };
+
+  const addMemory = async () => {
+    if (!memContent.trim()) return;
+    setBusy(true);
+    try {
+      await api(`/api/studios/${studioId}/memory`, {
+        body: { content: memContent.trim(), category: memCategory },
+      });
+      setMemContent("");
+      await load();
+    } catch {
+      /* surface on next load */
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const forgetMemory = async (id: string) => {
+    await api(`/api/memory/${id}`, { method: "DELETE" }).catch(() => {});
+    setMemories((prev) => prev.filter((m) => m.id !== id));
   };
 
   if (!studio) return <div className="min-h-screen bg-ink p-6 text-sm text-gray-400">Loading…</div>;
@@ -157,6 +199,72 @@ export function StudioPage() {
             />
             <Button onClick={() => void createChannel()} disabled={busy || !channelName.trim()}>
               Create
+            </Button>
+          </div>
+        </Card>
+
+        {/* AI memory (Phase 3): what the assistant remembers across meetings */}
+        <Card className="mt-6 !rounded-2xl !border-0 !bg-panel ring-1 ring-edge">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-500">
+            AI memory
+          </h3>
+          <p className="mt-1 text-xs text-gray-500">
+            The assistant extracts durable facts and decisions from meeting summaries and carries
+            them into future meetings. Pin memories here, or use{" "}
+            <span className="font-mono">!remember</span> /{" "}
+            <span className="font-mono">!recall</span> with the AI in a call.
+          </p>
+          <div className="mt-3 flex flex-col gap-2">
+            {memories.map((m) => (
+              <div
+                key={m.id}
+                className="flex flex-col gap-2 rounded-2xl bg-panel-2 px-3 py-2 text-sm sm:flex-row sm:items-center sm:justify-between"
+              >
+                <span className="flex items-start gap-2">
+                  <Badge tone={MEMORY_TONES[m.category] ?? "gray"}>{m.category}</Badge>
+                  <span>
+                    {m.content}
+                    <span className="ml-2 text-xs text-gray-500">
+                      {m.source_recording_id ? "from a meeting" : "pinned"} ·{" "}
+                      {new Date(m.created_at).toLocaleDateString()}
+                    </span>
+                  </span>
+                </span>
+                <button
+                  className="shrink-0 text-xs text-gray-400 hover:text-rec"
+                  onClick={() => void forgetMemory(m.id)}
+                >
+                  Forget
+                </button>
+              </div>
+            ))}
+            {memories.length === 0 && (
+              <p className="text-sm text-gray-500">
+                No memories yet — they appear automatically after summarized meetings.
+              </p>
+            )}
+          </div>
+          <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+            <div className="sm:w-36">
+              <Select
+                value={memCategory}
+                onChange={setMemCategory}
+                options={[
+                  { value: "note", label: "Note" },
+                  { value: "fact", label: "Fact" },
+                  { value: "decision", label: "Decision" },
+                  { value: "action", label: "Action" },
+                ]}
+              />
+            </div>
+            <Input
+              placeholder={'Pin a memory (e.g. "Deploy window is Fridays after 16:00")'}
+              value={memContent}
+              onChange={(e) => setMemContent(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && void addMemory()}
+            />
+            <Button onClick={() => void addMemory()} disabled={busy || !memContent.trim()}>
+              Remember
             </Button>
           </div>
         </Card>

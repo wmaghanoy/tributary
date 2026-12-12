@@ -141,6 +141,18 @@ export type TranscriptSegment = {
   trackId: string;
 };
 export type TranscriptWord = TranscriptSegment;
+export type MemoryCategory = "fact" | "decision" | "action" | "note";
+export type MemoryItem = {
+  id: string;
+  studio_id: string;
+  category: MemoryCategory;
+  content: string;
+  source_session_id: string | null;
+  source_recording_id: string | null;
+  created_by: string | null;
+  created_at: number;
+  updated_at: number;
+};
 export type ParticipantInfo = { id: string; name: string; role: "host" | "guest" };
 export type SessionParticipant = {
   id: string;

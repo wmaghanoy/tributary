@@ -144,6 +144,25 @@ CREATE TABLE IF NOT EXISTS summaries (
 CREATE INDEX IF NOT EXISTS idx_summaries_recording ON summaries(recording_id);
 `);
 
+// Phase 3 (long-term agent memory): durable meeting context per studio.
+// The AI extracts facts/decisions/commitments from meeting summaries and
+// humans can pin memories manually; both feed future summaries and the
+// in-call agent (Phase 4), so the AI "remembers" across meetings.
+db.exec(`
+CREATE TABLE IF NOT EXISTS agent_memory (
+  id TEXT PRIMARY KEY,
+  studio_id TEXT NOT NULL REFERENCES studios(id) ON DELETE CASCADE,
+  category TEXT NOT NULL DEFAULT 'note', -- fact | decision | action | note
+  content TEXT NOT NULL,
+  source_session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL,
+  source_recording_id TEXT REFERENCES recordings(id) ON DELETE SET NULL,
+  created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_agent_memory_studio ON agent_memory(studio_id, created_at DESC);
+`);
+
 // Additive migrations for databases created before these columns existed.
 for (const migration of [
   "ALTER TABLE sessions ADD COLUMN auto_record INTEGER NOT NULL DEFAULT 0",
@@ -275,6 +294,18 @@ export type SummaryRow = {
   summary_md: string | null;
   action_items_json: string | null;
   error: string | null;
+  created_at: number;
+  updated_at: number;
+};
+
+export type MemoryRow = {
+  id: string;
+  studio_id: string;
+  category: string;
+  content: string;
+  source_session_id: string | null;
+  source_recording_id: string | null;
+  created_by: string | null;
   created_at: number;
   updated_at: number;
 };

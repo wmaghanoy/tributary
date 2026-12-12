@@ -1,6 +1,8 @@
 import { db, type SummaryRow, type TranscriptSegment } from "../lib/db.js";
 import { newId } from "../lib/ids.js";
 import { broadcast } from "../lib/rooms.js";
+import { callLlm, resolveModel } from "../lib/llm.js";
+import { AGENT_MEMORY_DISABLED, extractMemories, memoryContextBlock } from "./memory.js";
 import { enqueue } from "./pipeline.js";
 
 /**
@@ -10,6 +12,9 @@ import { enqueue } from "./pipeline.js";
  * transcript is sent to any OpenAI-compatible chat completions endpoint and
  * stored as a summary + action items. Additive: nothing else changes.
  *
+ * Phase 3 wiring: the studio's long-term memories are injected into the
+ * prompt, and a finished summary is mined for durable memories afterward.
+ *
  * Env:
  *   SUMMARY_LLM_URL      base URL, default http://100.99.53.48:8080/v1
  *   SUMMARY_LLM_MODEL    model id; empty = auto-detect first from /models
@@ -17,10 +22,6 @@ import { enqueue } from "./pipeline.js";
  *   SUMMARY_DISABLED=1   skip auto-queueing after transcription
  */
 
-const LLM_BASE = (process.env.SUMMARY_LLM_URL ?? "http://100.99.53.48:8080/v1").replace(/\/$/, "");
-const LLM_MODEL = process.env.SUMMARY_LLM_MODEL ?? "";
-const LLM_API_KEY = process.env["SUMMARY_LLM_" + "API_KEY"] ?? "";
-const LLM_TIMEOUT_MS = 5 * 60 * 1000;
 const MAX_TRANSCRIPT_CHARS = 120_000;
 
 const SYSTEM_PROMPT = `You are the meeting assistant for Tributary, a Discord-style app for recorded conversations.
@@ -55,42 +56,6 @@ export function queueSummary(recordingId: string, sessionId: string): SummaryRow
   ).run(row.id, row.recording_id, row.session_id, row.status, row.provider, row.created_at, row.updated_at);
   enqueue(() => summarizeRecording(row.id));
   return row;
-}
-
-async function resolveModel(): Promise<string> {
-  if (LLM_MODEL) return LLM_MODEL;
-  const res = await fetch(`${LLM_BASE}/models`, { signal: AbortSignal.timeout(15_000) });
-  if (!res.ok) throw new Error(`LLM /models HTTP ${res.status}`);
-  const data = (await res.json()) as { data?: { id?: string }[] };
-  const model = data?.data?.[0]?.id;
-  if (!model) throw new Error("LLM server reported no models");
-  return model;
-}
-
-async function callLlm(model: string, userContent: string): Promise<string> {
-  const headers: Record<string, string> = { "content-type": "application/json" };
-  if (LLM_API_KEY) headers.authorization = `Bearer ${LLM_API_KEY}`;
-  const res = await fetch(`${LLM_BASE}/chat/completions`, {
-    method: "POST",
-    headers,
-    body: JSON.stringify({
-      model,
-      messages: [
-        { role: "system", content: SYSTEM_PROMPT },
-        { role: "user", content: userContent },
-      ],
-      temperature: 0.2,
-      stream: false,
-    }),
-    signal: AbortSignal.timeout(LLM_TIMEOUT_MS),
-  });
-  if (!res.ok) {
-    throw new Error(`LLM HTTP ${res.status}: ${(await res.text()).slice(0, 500)}`);
-  }
-  const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
-  const text = data?.choices?.[0]?.message?.content;
-  if (!text) throw new Error("LLM returned no content");
-  return String(text);
 }
 
 /** Tolerant JSON extraction: strip fences, then take the outermost object. */
@@ -165,8 +130,15 @@ async function summarizeRecording(summaryId: string): Promise<void> {
       text = text.slice(0, MAX_TRANSCRIPT_CHARS) + "\n[transcript truncated]";
     }
 
+    // Phase 3: give the model the studio's long-term memory as context.
+    const sess = db
+      .prepare("SELECT studio_id FROM sessions WHERE id = ?")
+      .get(row.session_id) as { studio_id: string } | undefined;
+    const memoryBlock =
+      sess && !AGENT_MEMORY_DISABLED ? memoryContextBlock(sess.studio_id) : "";
+
     const model = await resolveModel();
-    const raw = await callLlm(model, text);
+    const raw = await callLlm(model, SYSTEM_PROMPT + memoryBlock, text);
     const parsed = parseLlmJson(raw);
     update({
       status: "ready",
@@ -175,6 +147,21 @@ async function summarizeRecording(summaryId: string): Promise<void> {
       action_items_json: JSON.stringify(parsed.action_items),
       error: null,
     });
+
+    // Phase 3: mine durable memories from this meeting (fire-and-forget).
+    if (sess && !AGENT_MEMORY_DISABLED) {
+      void extractMemories({
+        studioId: sess.studio_id,
+        sessionId: row.session_id,
+        recordingId: row.recording_id,
+        summaryMd: parsed.summary,
+        actionItems: parsed.action_items,
+      })
+        .then((n) => console.log(`[memory] +${n} memories from recording ${row.recording_id}`))
+        .catch((err) =>
+          console.error("[memory] extraction failed:", err instanceof Error ? err.message : err)
+        );
+    }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.error(`[summarize] ${summaryId} failed:`, message);
