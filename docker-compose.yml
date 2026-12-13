@@ -1,0 +1,49 @@
+# Tributary — one-command self-hosted studio (Discord-style channels, live
+# calls, local recording, AI agent). See .env.example for every variable.
+#
+#   docker compose up --build -d     ->  http://localhost:4100
+#
+# State (sqlite db, recordings, transcripts) persists in the `tributary-data`
+# volume. Put overrides in a local .env file — compose reads it automatically.
+name: tributary
+
+services:
+  tributary:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: tributary:latest
+    container_name: tributary
+    ports:
+      - "${PORT:-4100}:4100"
+    environment:
+      NODE_ENV: production
+      TRIBUTARY_DATA_DIR: /data
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      # LLM backend for summaries + the in-call agent. The default matches
+      # the server's built-in default; set SUMMARY_LLM_MODEL to pin one.
+      SUMMARY_LLM_URL: ${SUMMARY_LLM_URL:-http://100.99.53.48:8080/v1}
+      SUMMARY_LLM_MODEL: ${SUMMARY_LLM_MODEL:-}
+      SUMMARY_LLM_API_KEY: ${SUMMARY_LLM_API_KEY:-}
+      # TURN/STUN for guests behind strict NATs (JSON array, see
+      # docs/DEPLOYMENT.md). Empty = public STUN defaults.
+      ICE_SERVERS: ${ICE_SERVERS:-}
+      # Optional LiveKit SFU for >6 participants. All three or none.
+      LIVEKIT_URL: ${LIVEKIT_URL:-}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
+      # AI worker interpreters (both are on PATH in the image):
+      WHISPER_CLI: python
+      TTS_CLI: python
+      # Feature switches (uncomment to change):
+      # TTS_DISABLED: "1"            # agent voice off
+      # AGENT_VOICE_MENTIONS: "0"    # spoken @mention trigger off
+      # AGENT_DISABLED: "1"          # in-call agent off
+      # CAPTIONS_DISABLED: "1"       # live captions off
+      # AUTO_TRANSCRIBE: "0"         # transcription becomes manual
+    volumes:
+      - tributary-data:/data
+    restart: unless-stopped
+
+volumes:
+  tributary-data:

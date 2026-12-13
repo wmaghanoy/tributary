@@ -1,0 +1,9 @@
+.git
+node_modules
+**/node_modules
+data
+server/dist
+web/dist
+*.log
+.env
+tools/voices
