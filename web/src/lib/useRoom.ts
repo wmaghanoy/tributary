@@ -352,6 +352,9 @@ export function useRoom(config: RoomConfig) {
         video: { frameRate: { ideal: 30 } },
         audio: true,
       });
+      // Video content (streams, games): favor smooth motion over text sharpness.
+      const vt = stream.getVideoTracks()[0];
+      if (vt) vt.contentHint = "motion";
       screenStreamRef.current = stream;
       setScreenStream(stream);
       peerManagerRef.current?.setScreenStream(stream);

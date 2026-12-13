@@ -30,6 +30,7 @@ export function VideoTile({
 }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [volume, setVolume] = useState(1);
+  const [needsGesture, setNeedsGesture] = useState(false);
 
   const attachVideo = (el: HTMLVideoElement | null) => {
     videoRef.current = el;
@@ -40,7 +41,16 @@ export function VideoTile({
     if (videoRef.current && videoRef.current.srcObject !== stream) {
       videoRef.current.srcObject = stream;
     }
-  }, [stream]);
+    // Unmuted autoplay can be blocked until the viewer interacts with the page.
+    // If playback stalls, surface a click-to-unmute button instead of dead air.
+    const el = videoRef.current;
+    if (el && stream && !muted && !isSelf) {
+      el.play().then(
+        () => setNeedsGesture(false),
+        () => setNeedsGesture(true),
+      );
+    }
+  }, [stream, muted, isSelf]);
 
   useEffect(() => {
     if (videoRef.current) videoRef.current.volume = volume;
@@ -93,6 +103,19 @@ export function VideoTile({
             ⇡ {upload.percent}%
           </Badge>
         </div>
+      )}
+      {needsGesture && stream && !isSelf && (
+        <button
+          onClick={() =>
+            videoRef.current
+              ?.play()
+              .then(() => setNeedsGesture(false))
+              .catch(() => {})
+          }
+          className="absolute inset-0 flex items-center justify-center bg-black/40 text-sm font-medium text-white backdrop-blur-sm transition-colors hover:bg-black/60"
+        >
+          🔊 Click for sound
+        </button>
       )}
       {!isSelf && (
         <div className="absolute bottom-2 right-2 flex items-center gap-2 opacity-0 transition-opacity group-hover:opacity-100">

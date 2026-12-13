@@ -255,7 +255,7 @@ export function RoomView({
                   <VideoTile stream={room.screenStream} name="Your screen" isSelf muted large />
                 )}
                 {peerScreens.map((p) => (
-                  <VideoTile key={`${p.participantId}-screen`} stream={p.media.screen} name={`${p.name}'s screen`} muted large />
+                  <VideoTile key={`${p.participantId}-screen`} stream={p.media.screen} name={`${p.name}'s screen`} large />
                 ))}
               </div>
             )}
