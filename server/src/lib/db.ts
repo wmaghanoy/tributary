@@ -209,6 +209,26 @@ CREATE TABLE IF NOT EXISTS transcripts (
 );
 `);
 
+// Expansion: structured, queryable action items. Summaries already ask the
+// LLM for {text, owner} follow-ups; this promotes them into a table so they
+// can be checked off in the UI, listed via REST, and surfaced by the agent.
+db.exec(`
+CREATE TABLE IF NOT EXISTS action_items (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  studio_id TEXT NOT NULL REFERENCES studios(id) ON DELETE CASCADE,
+  recording_id TEXT REFERENCES recordings(id) ON DELETE CASCADE,
+  text TEXT NOT NULL,
+  owner TEXT,
+  status TEXT NOT NULL DEFAULT 'open', -- open | done
+  source TEXT NOT NULL DEFAULT 'summary', -- summary | manual
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_action_items_session ON action_items(session_id, status);
+CREATE INDEX IF NOT EXISTS idx_action_items_studio ON action_items(studio_id, status);
+`);
+
 // Backfill: every studio's creator is an owner member (idempotent).
 db.exec(`
   INSERT OR IGNORE INTO studio_members (studio_id, user_id, role, created_at)
@@ -306,6 +326,19 @@ export type MemoryRow = {
   source_session_id: string | null;
   source_recording_id: string | null;
   created_by: string | null;
+  created_at: number;
+  updated_at: number;
+};
+
+export type ActionItemRow = {
+  id: string;
+  session_id: string;
+  studio_id: string;
+  recording_id: string | null;
+  text: string;
+  owner: string | null;
+  status: string; // open | done
+  source: string; // summary | manual
   created_at: number;
   updated_at: number;
 };

@@ -3,6 +3,8 @@ import { newId } from "./ids.js";
 import { callLlm, resolveModel } from "./llm.js";
 import { addMemory, AGENT_MEMORY_DISABLED, memoryContextBlock, searchMemories } from "../jobs/memory.js";
 import { broadcast, type Client } from "./rooms.js";
+import { getRecentLiveTranscript } from "./captions.js";
+import { formatActionItems, listOpenActionItems } from "../jobs/actionItems.js";
 
 /**
  * Phase 4: an AI agent that lives in the live call.
@@ -25,12 +27,15 @@ const AGENT_SYSTEM_PROMPT = `You are ${AGENT_NAME}, an AI assistant living insid
 Style: concise, practical, blunt. No filler, no "Great question". Under 120 words unless asked for detail.
 You can:
 - answer questions using the recent conversation and the known context below (your long-term memory of previous meetings)
+- hear the live spoken conversation when captions are on — a live transcript of what people are saying right now is provided as context; use it for questions about "what was just said"
 - be told facts to remember; the room stores them via !remember
 If the known context covers the answer, use it. If you don't know, say so plainly. Never invent meeting details that are not in the conversation or the known context.`;
 
 const HELP_TEXT =
   `I'm ${AGENT_NAME}. Commands: ` +
   `!help — this list; ` +
+  `!notes — the recent live transcript (what I've heard in this call); ` +
+  `!actions — open action items for this session; ` +
   `!remember <fact> — store something I should know in future meetings; ` +
   `!recall <query> — search my memory; ` +
   `@${AGENT_NAME} <question> — ask me anything about this call or our past meetings.`;
@@ -119,6 +124,28 @@ export async function maybeAgentRespond(client: Client, text: string): Promise<v
     return;
   }
 
+  if (/^!notes\b/i.test(text)) {
+    const live = getRecentLiveTranscript(client.sessionId, 300_000, 3500);
+    replyToRoom(
+      client.sessionId,
+      live
+        ? `Here's what I've heard recently:\n${live}`
+        : "I haven't heard anything yet. Turn on captions (the CC button) and start talking — or record the call and hit Transcribe afterwards."
+    );
+    return;
+  }
+
+  if (/^!actions\b/i.test(text)) {
+    let body: string;
+    try {
+      body = `Open action items for this session:\n${formatActionItems(listOpenActionItems(client.sessionId))}`;
+    } catch (err) {
+      body = `Couldn't load action items: ${err instanceof Error ? err.message : err}`;
+    }
+    replyToRoom(client.sessionId, body);
+    return;
+  }
+
   const remember = text.match(/^!remember\s+([\s\S]+)/i);
   if (remember) {
     if (!studioId) {
@@ -161,7 +188,7 @@ export async function maybeAgentRespond(client: Client, text: string): Promise<v
 
   // Question path: @mention or !ask. Unknown "!" commands get a help hint.
   const ask = text.match(/^!ask\s+([\s\S]*)/i);
-  const knownCommand = /^!(help|remember|recall|ask)\b/i.test(text);
+  const knownCommand = /^!(help|notes|actions|remember|recall|ask)\b/i.test(text);
   let question: string;
   if (ask) {
     question = ask[1].trim();
@@ -176,12 +203,14 @@ export async function maybeAgentRespond(client: Client, text: string): Promise<v
   if (!question) question = "Introduce yourself and tell us what you can do.";
 
   const memoryBlock = studioId && !AGENT_MEMORY_DISABLED ? memoryContextBlock(studioId) : "";
+  const live = getRecentLiveTranscript(client.sessionId);
   const chat = recentChatLines(client.sessionId);
-  const user = [
-    chat ? `Recent conversation in this call:\n${chat}` : "(No other messages in this call yet.)",
-    "",
-    `${client.name} asks: ${question.slice(0, 1500)}`,
-  ].join("\n");
+  const sections: string[] = [];
+  if (live) sections.push(`Live spoken conversation (transcribed from the room microphones, most recent last):\n${live}`);
+  if (chat) sections.push(`Recent chat messages in this call:\n${chat}`);
+  if (!sections.length) sections.push("(Nothing said in this call yet — no live audio and no chat.)");
+  sections.push(`${client.name} asks: ${question.slice(0, 1500)}`);
+  const user = sections.join("\n\n");
 
   try {
     const model = await resolveModel();

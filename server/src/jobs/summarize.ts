@@ -3,6 +3,7 @@ import { newId } from "../lib/ids.js";
 import { broadcast } from "../lib/rooms.js";
 import { callLlm, resolveModel } from "../lib/llm.js";
 import { AGENT_MEMORY_DISABLED, extractMemories, memoryContextBlock } from "./memory.js";
+import { syncActionItemsFromSummary } from "./actionItems.js";
 import { enqueue } from "./pipeline.js";
 
 /**
@@ -147,6 +148,16 @@ async function summarizeRecording(summaryId: string): Promise<void> {
       action_items_json: JSON.stringify(parsed.action_items),
       error: null,
     });
+
+    // Expansion: promote follow-ups into the structured action-items table.
+    try {
+      syncActionItemsFromSummary(row.session_id, row.recording_id, parsed.action_items);
+    } catch (err) {
+      console.error(
+        "[actions] sync failed:",
+        err instanceof Error ? err.message : err
+      );
+    }
 
     // Phase 3: mine durable memories from this meeting (fire-and-forget).
     if (sess && !AGENT_MEMORY_DISABLED) {

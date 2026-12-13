@@ -135,6 +135,147 @@ function SummaryCard({ recordingId }: { recordingId: string }) {
   );
 }
 
+type ActionItem = {
+  id: string;
+  text: string;
+  owner: string | null;
+  status: "open" | "done";
+  source: string;
+  created_at: number;
+};
+
+/**
+ * Expansion: structured action items for this session. Items are extracted
+ * automatically from AI summaries and can be added/checked off manually.
+ */
+function ActionItemsCard({ sessionId }: { sessionId: string }) {
+  const [items, setItems] = useState<ActionItem[] | null>(null);
+  const [newText, setNewText] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const res = await api<{ actionItems: ActionItem[] }>(
+        `/api/sessions/${sessionId}/action-items`
+      );
+      setItems(res.actionItems);
+    } catch {
+      setItems([]);
+    }
+  }, [sessionId]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const toggle = async (item: ActionItem) => {
+    setBusy(true);
+    try {
+      const res = await api<{ actionItem: ActionItem }>(`/api/action-items/${item.id}`, {
+        method: "PATCH",
+        body: { status: item.status === "open" ? "done" : "open" },
+      });
+      setItems((prev) =>
+        prev ? prev.map((i) => (i.id === item.id ? res.actionItem : i)) : prev
+      );
+    } catch {
+      /* keep optimistic state; next reload fixes it */
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async (item: ActionItem) => {
+    try {
+      await api(`/api/action-items/${item.id}`, { method: "DELETE" });
+      setItems((prev) => prev?.filter((i) => i.id !== item.id) ?? null);
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const add = async () => {
+    const text = newText.trim();
+    if (!text || busy) return;
+    setBusy(true);
+    try {
+      const res = await api<{ actionItem: ActionItem }>(
+        `/api/sessions/${sessionId}/action-items`,
+        { method: "POST", body: { text } }
+      );
+      setItems((prev) => [...(prev ?? []), res.actionItem]);
+      setNewText("");
+    } catch {
+      /* ignore */
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!items) return null;
+
+  return (
+    <Card className="mt-6 !rounded-2xl !border-0 !bg-panel ring-1 ring-edge">
+      <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-500">
+        Action items
+      </h3>
+      {items.length === 0 && (
+        <p className="mt-2 text-sm text-gray-500">
+          None yet — follow-ups are extracted from AI summaries automatically, or add one below.
+        </p>
+      )}
+      {items.length > 0 && (
+        <ul className="mt-2 flex flex-col gap-1.5">
+          {items.map((item) => (
+            <li key={item.id} className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={item.status === "done"}
+                disabled={busy}
+                onChange={() => void toggle(item)}
+                className="h-4 w-4 shrink-0 accent-indigo-400"
+              />
+              <span
+                className={
+                  item.status === "done" ? "text-gray-500 line-through" : "text-gray-200"
+                }
+              >
+                {item.text}
+                {item.owner && <span className="text-gray-500"> — {item.owner}</span>}
+              </span>
+              <button
+                className="ml-auto shrink-0 text-xs text-gray-500 hover:text-rec"
+                title="Remove"
+                onClick={() => void remove(item)}
+              >
+                ✕
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="mt-3 flex gap-2">
+        <input
+          value={newText}
+          onChange={(e) => setNewText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") void add();
+          }}
+          placeholder="Add an action item…"
+          className="min-w-0 flex-1 rounded-xl bg-panel-2 px-3 py-1.5 text-sm text-gray-200 ring-1 ring-edge focus:outline-none"
+        />
+        <Button
+          variant="ghost"
+          disabled={busy || !newText.trim()}
+          onClick={() => void add()}
+        >
+          Add
+        </Button>
+      </div>
+    </Card>
+  );
+}
+
 export function SessionDetailPage() {
   const { sessionId } = useParams<{ sessionId: string }>();
   const [session, setSession] = useState<Session | null>(null);
@@ -287,6 +428,8 @@ export function SessionDetailPage() {
             </p>
           </Card>
         )}
+
+        <ActionItemsCard sessionId={session.id} />
 
         {recordings.map((recording, index) => {
           const recTracks = tracks.filter((t) => t.recording_id === recording.id);
