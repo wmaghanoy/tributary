@@ -12,6 +12,8 @@ export type Peer = {
 
 export type ChatMessage = { from: string; name: string; text: string; at: number; agent?: boolean };
 
+export type CaptionSeg = { participantId: string; name: string; text: string; atMs: number };
+
 export type WelcomeExtras = {
   teleprompter: string | null;
   waiting?: Peer[];
@@ -37,6 +39,7 @@ export type SignalingEvents = {
   onPeerState: (participantId: string, state: PeerState) => void;
   onPeerUpload: (participantId: string, health: UploadHealth | null) => void;
   onChat: (msg: ChatMessage) => void;
+  onCaption?: (seg: CaptionSeg) => void;
   onRecordingStarted: (recordingId: string, startedAtMs: number) => void;
   onRecordingStopped: (recordingId: string, stoppedAtMs: number) => void;
   onRecordingCountdown?: (seconds: number, startsAtMs: number) => void;
@@ -115,6 +118,13 @@ export class Signaling {
   send(msg: unknown): void {
     if (this.ws?.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify(msg));
+    }
+  }
+
+  /** Binary frame: live-caption audio (16 kHz mono s16le). Dropped if not open. */
+  sendAudio(buf: ArrayBuffer): void {
+    if (this.ws?.readyState === WebSocket.OPEN && buf.byteLength > 0) {
+      this.ws.send(buf);
     }
   }
 
@@ -204,6 +214,14 @@ export class Signaling {
         break;
       case "chat":
         this.events.onChat(msg);
+        break;
+      case "caption":
+        this.events.onCaption?.({
+          participantId: msg.participantId,
+          name: msg.name,
+          text: msg.text,
+          atMs: msg.atMs,
+        });
         break;
       case "recording-started":
         this.events.onRecordingStarted(msg.recordingId, msg.startedAtMs);

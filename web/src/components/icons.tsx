@@ -76,6 +76,15 @@ export function ChatIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+export function CaptionsIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...base(props)}>
+      <rect x="3" y="5" width="18" height="14" rx="2.5" />
+      <path d="M10.5 10.2a2.6 2.6 0 1 0 0 3.6M17 10.2a2.6 2.6 0 1 0 0 3.6" strokeWidth={1.6} />
+    </svg>
+  );
+}
+
 export function ScriptIcon(props: SVGProps<SVGSVGElement>) {
   return (
     <svg {...base(props)}>

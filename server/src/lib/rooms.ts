@@ -3,6 +3,11 @@ import { db, type ParticipantRow, type RecordingRow, type SessionRow } from "./d
 import { newId } from "./ids.js";
 import { maybeAutoRecord, stopRecording } from "./recording.js";
 import { maybeAgentRespond, pushChatHistory } from "./agent.js";
+import {
+  cancelLiveTranscriptPost,
+  forgetCaptionState,
+  scheduleLiveTranscriptPost,
+} from "./captions.js";
 
 /** How many participants can be in the live room at once (Riverside parity). */
 export const MAX_ROOM_PARTICIPANTS = 10;
@@ -115,6 +120,7 @@ export function addClient(participant: ParticipantRow, socket: WebSocket): Clien
   };
   r.set(participant.id, client);
   cancelEmptyRoomStop(participant.session_id);
+  cancelLiveTranscriptPost(participant.session_id); // someone rejoined — keep the transcript
 
   if (client.waiting) {
     send(client, { t: "waiting-room" });
@@ -161,9 +167,13 @@ export function removeClient(client: Client): void {
   // Only remove if this socket is still the registered one (avoid nuking a reconnect).
   if (r.get(client.participantId)?.socket !== client.socket) return;
   r.delete(client.participantId);
+  forgetCaptionState(client.participantId);
   if (r.size === 0) {
     rooms.delete(client.sessionId);
     if (activeRecording(client.sessionId)) scheduleEmptyRoomStop(client.sessionId);
+    // If live captions captured anything, post the transcript to the bound
+    // channel (delayed + cancellable so a page refresh doesn't post twice).
+    scheduleLiveTranscriptPost(client.sessionId);
   }
   if (client.waiting) {
     notifyHosts(client.sessionId, { t: "waiting-left", participantId: client.participantId });

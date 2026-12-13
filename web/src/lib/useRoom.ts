@@ -5,7 +5,8 @@ import type { UploadHealth } from "./recorder/upload-manager";
 import { fetchRtcConfig, PeerManager, type RemoteMedia } from "./rtc/peers";
 import { LiveKitManager } from "./rtc/livekit";
 import { ProgramStreamer, type ProgramSource } from "./streaming";
-import { Signaling, type ChatMessage, type Peer, type PeerState } from "./rtc/signaling";
+import { Signaling, type ChatMessage, type CaptionSeg, type Peer, type PeerState } from "./rtc/signaling";
+import { CaptionStream } from "./captions";
 
 export type RoomPeer = Peer & { media: RemoteMedia };
 
@@ -41,6 +42,10 @@ export function useRoom(config: RoomConfig) {
   const [waitingGuests, setWaitingGuests] = useState<Peer[]>([]);
   const [teleprompter, setTeleprompter] = useState("");
   const [live, setLive] = useState(false);
+  const [captions, setCaptions] = useState<CaptionSeg[]>([]);
+  const [captionsOn, setCaptionsOn] = useState(
+    () => typeof localStorage !== "undefined" && localStorage.getItem("trib-captions") === "1"
+  );
   const [watchToken, setWatchToken] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -52,6 +57,8 @@ export function useRoom(config: RoomConfig) {
   const engineRef = useRef<RecordingEngine | null>(null);
   const screenStreamRef = useRef<MediaStream | null>(null);
   const recordingRef = useRef<RecordingState>(null);
+  const captionStreamRef = useRef<CaptionStream | null>(null);
+  const captionsOnRef = useRef(captionsOn);
   const lastHealthSentAt = useRef(0);
 
   const updatePeer = useCallback((participantId: string, patch: Partial<RoomPeer>) => {
@@ -63,6 +70,40 @@ export function useRoom(config: RoomConfig) {
       return next;
     });
   }, []);
+
+  // ---- Live captions (client half: tap the mic, stream 16k PCM over the WS) ----
+  const startCaptionStream = useCallback(() => {
+    if (captionStreamRef.current) return;
+    const stream = new CaptionStream(config.cameraStream, (buf) =>
+      signalingRef.current?.sendAudio(buf)
+    );
+    captionStreamRef.current = stream;
+    void stream.start().catch((err) =>
+      setError(`Live captions failed: ${err instanceof Error ? err.message : err}`)
+    );
+  }, [config.cameraStream]);
+
+  const stopCaptionStream = useCallback(() => {
+    captionStreamRef.current?.stop();
+    captionStreamRef.current = null;
+  }, []);
+
+  const toggleCaptions = useCallback(() => {
+    const next = !captionsOnRef.current;
+    captionsOnRef.current = next;
+    try {
+      localStorage.setItem("trib-captions", next ? "1" : "0");
+    } catch {
+      /* private mode */
+    }
+    setCaptionsOn(next);
+    if (next) {
+      setCaptions([]);
+      startCaptionStream();
+    } else {
+      stopCaptionStream();
+    }
+  }, [startCaptionStream, stopCaptionStream]);
 
   useEffect(() => {
     const engine = new RecordingEngine({
@@ -172,11 +213,15 @@ export function useRoom(config: RoomConfig) {
       },
       onTeleprompter: (script) => setTeleprompter(script),
       onLiveChanged: setLive,
+      onCaption: (seg) => setCaptions((prev) => [...prev.slice(-4), seg]),
       onReplaced: () => setReplaced(true),
       onConnectionChange: setConnected,
     });
     signalingRef.current = signaling;
     signaling.connect();
+
+    // Restore the captions toggle from a previous call in this browser.
+    if (captionsOnRef.current) startCaptionStream();
 
     function currentState(): PeerState {
       return {
@@ -225,6 +270,8 @@ export function useRoom(config: RoomConfig) {
       peerManagerRef.current?.closeAll();
       livekitRef.current?.close();
       streamerRef.current?.stop();
+      captionStreamRef.current?.stop();
+      captionStreamRef.current = null;
       screenStreamRef.current?.getTracks().forEach((t) => t.stop());
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -283,6 +330,7 @@ export function useRoom(config: RoomConfig) {
       peerManagerRef.current?.replaceCameraAudioTrack(newTrack);
       if (oldTrack) void livekitRef.current?.replaceMicrophone(oldTrack, newTrack);
       engineRef.current?.replaceMicrophoneSource(stream);
+      captionStreamRef.current?.replaceAudioSource(stream);
     },
     [config.cameraStream]
   );
@@ -443,6 +491,9 @@ export function useRoom(config: RoomConfig) {
     teleprompter,
     saveTeleprompter,
     live,
+    captions,
+    captionsOn,
+    toggleCaptions,
     watchToken,
     goLive,
     stopLive,

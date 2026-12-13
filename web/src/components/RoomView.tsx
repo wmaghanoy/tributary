@@ -1,12 +1,14 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useRoom, type RoomConfig } from "../lib/useRoom";
 import { Badge, Button, Input, formatBytes, formatDuration } from "./ui";
+import { CaptionOverlay } from "./CaptionOverlay";
 import { ChatPanel } from "./ChatPanel";
 import { Teleprompter } from "./Teleprompter";
 import { VideoTile } from "./VideoTile";
 import {
   CamIcon,
   CamOffIcon,
+  CaptionsIcon,
   ChatIcon,
   LeaveIcon,
   LiveIcon,
@@ -239,7 +241,8 @@ export function RoomView({
 
       {/* Stage */}
       <div className="flex min-h-0 flex-1">
-        <main className="flex flex-1 flex-col justify-center overflow-y-auto p-4">
+        <main className="relative flex flex-1 flex-col justify-center overflow-y-auto p-4">
+          <CaptionOverlay captions={room.captions} />
           <div
             className="grid gap-4"
             style={{
@@ -361,6 +364,12 @@ export function RoomView({
             icon={<ChatIcon />}
             highlighted={chatOpen}
             onClick={() => setChatOpen((v) => !v)}
+          />
+          <ControlButton
+            label={room.captionsOn ? "CC on" : "Captions"}
+            icon={<CaptionsIcon />}
+            highlighted={room.captionsOn}
+            onClick={room.toggleCaptions}
           />
           <ControlButton
             label="Script"
