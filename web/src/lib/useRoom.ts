@@ -7,6 +7,7 @@ import { LiveKitManager } from "./rtc/livekit";
 import { ProgramStreamer, type ProgramSource } from "./streaming";
 import { Signaling, type ChatMessage, type CaptionSeg, type Peer, type PeerState } from "./rtc/signaling";
 import { CaptionStream } from "./captions";
+import { playAgentAudio, setAgentVoiceEnabled } from "./agentVoice";
 
 export type RoomPeer = Peer & { media: RemoteMedia };
 
@@ -46,6 +47,10 @@ export function useRoom(config: RoomConfig) {
   const [captionsOn, setCaptionsOn] = useState(
     () => typeof localStorage !== "undefined" && localStorage.getItem("trib-captions") === "1"
   );
+  // Phase 5: the agent's voice — ON by default (opt out via the room toolbar).
+  const [agentVoiceOn, setAgentVoiceOn] = useState(
+    () => typeof localStorage !== "undefined" && localStorage.getItem("trib-agent-voice") !== "0"
+  );
   const [watchToken, setWatchToken] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -59,6 +64,7 @@ export function useRoom(config: RoomConfig) {
   const recordingRef = useRef<RecordingState>(null);
   const captionStreamRef = useRef<CaptionStream | null>(null);
   const captionsOnRef = useRef(captionsOn);
+  const agentVoiceOnRef = useRef(agentVoiceOn);
   const lastHealthSentAt = useRef(0);
 
   const updatePeer = useCallback((participantId: string, patch: Partial<RoomPeer>) => {
@@ -104,6 +110,18 @@ export function useRoom(config: RoomConfig) {
       stopCaptionStream();
     }
   }, [startCaptionStream, stopCaptionStream]);
+
+  const toggleAgentVoice = useCallback(() => {
+    const next = !agentVoiceOnRef.current;
+    agentVoiceOnRef.current = next;
+    try {
+      localStorage.setItem("trib-agent-voice", next ? "1" : "0");
+    } catch {
+      /* private mode */
+    }
+    setAgentVoiceOn(next);
+    setAgentVoiceEnabled(next);
+  }, []);
 
   useEffect(() => {
     const engine = new RecordingEngine({
@@ -214,6 +232,7 @@ export function useRoom(config: RoomConfig) {
       onTeleprompter: (script) => setTeleprompter(script),
       onLiveChanged: setLive,
       onCaption: (seg) => setCaptions((prev) => [...prev.slice(-4), seg]),
+      onAgentAudio: (msg) => playAgentAudio(msg.audio),
       onReplaced: () => setReplaced(true),
       onConnectionChange: setConnected,
     });
@@ -222,6 +241,8 @@ export function useRoom(config: RoomConfig) {
 
     // Restore the captions toggle from a previous call in this browser.
     if (captionsOnRef.current) startCaptionStream();
+    // Phase 5: apply the persisted agent-voice preference.
+    setAgentVoiceEnabled(agentVoiceOnRef.current);
 
     function currentState(): PeerState {
       return {
@@ -497,6 +518,8 @@ export function useRoom(config: RoomConfig) {
     captions,
     captionsOn,
     toggleCaptions,
+    agentVoiceOn,
+    toggleAgentVoice,
     watchToken,
     goLive,
     stopLive,

@@ -5,6 +5,7 @@ import { addMemory, AGENT_MEMORY_DISABLED, memoryContextBlock, searchMemories } 
 import { broadcast, type Client } from "./rooms.js";
 import { getRecentLiveTranscript } from "./captions.js";
 import { formatActionItems, listOpenActionItems } from "../jobs/actionItems.js";
+import { speakToRoom } from "./tts.js";
 
 /**
  * Phase 4: an AI agent that lives in the live call.
@@ -75,7 +76,7 @@ function studioIdOf(sessionId: string): string | null {
   return row?.studio_id ?? null;
 }
 
-/** Broadcast an agent chat message and persist it to the bound channel. */
+/** Broadcast an agent chat message, persist it to the bound channel, and speak it. */
 function replyToRoom(sessionId: string, text: string): void {
   const at = Date.now();
   broadcast(sessionId, {
@@ -95,12 +96,15 @@ function replyToRoom(sessionId: string, text: string): void {
        VALUES (?, ?, NULL, ?, ?, ?, ?)`
     ).run(newId(), sess.channel_id, AGENT_NAME, text.slice(0, 4000), sessionId, at);
   }
+  // Phase 5: give the reply a voice (no-op when TTS_DISABLED or on failure).
+  speakToRoom(sessionId, text);
 }
 
 function stripMention(text: string): string {
   const escaped = AGENT_NAME.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return text
     .replace(new RegExp(`@${escaped}`, "gi"), " ")
+    .replace(new RegExp(escaped, "gi"), " ")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -110,10 +114,17 @@ function stripMention(text: string): string {
 /**
  * If the message is an agent command or @mention, respond in the room.
  * Fire-and-forget safe; never throws.
+ *
+ * `spoken` marks messages that came from the live-caption path (phase 5):
+ * whisper transcribes a spoken "@Tributary AI" without the "@", so the bare
+ * name counts as a mention there. Typed chat still requires the "@".
  */
-export async function maybeAgentRespond(client: Client, text: string): Promise<void> {
+export async function maybeAgentRespond(client: Client, text: string, spoken = false): Promise<void> {
   if (AGENT_DISABLED) return;
-  const isMention = text.toLowerCase().includes(`@${AGENT_NAME.toLowerCase()}`);
+  const isMention =
+    text.toLowerCase().includes(`@${AGENT_NAME.toLowerCase()}`) ||
+    (spoken &&
+      new RegExp(`\\b${AGENT_NAME.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(text));
   const isCommand = text.startsWith("!");
   if (!isMention && !isCommand) return;
 

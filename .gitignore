@@ -4,3 +4,5 @@ data/
 *.log
 .DS_Store
 .env
+# Phase 5: piper voice models are downloaded by tools/fetch_voice.py (>100 MB).
+tools/voices/

@@ -94,6 +94,26 @@ export function ScriptIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+/** Phase 5: the agent's voice — speaker with sound waves. */
+export function VoiceIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...base(props)}>
+      <path d="M4 9v6h4l5 4V5L8 9H4z" />
+      <path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" strokeWidth={1.6} />
+    </svg>
+  );
+}
+
+/** Phase 5: agent voice muted — speaker with a slash. */
+export function VoiceOffIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...base(props)}>
+      <path d="M4 9v6h4l5 4V5L8 9H4z" />
+      <path d="M17 9.5l4 5M21 9.5l-4 5" strokeWidth={1.6} />
+    </svg>
+  );
+}
+
 export function LiveIcon(props: SVGProps<SVGSVGElement>) {
   return (
     <svg {...base(props)}>

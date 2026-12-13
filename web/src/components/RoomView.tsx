@@ -18,6 +18,8 @@ import {
   ScreenIcon,
   ScriptIcon,
   UploadIcon,
+  VoiceIcon,
+  VoiceOffIcon,
 } from "./icons";
 
 function ControlButton({
@@ -370,6 +372,12 @@ export function RoomView({
             icon={<CaptionsIcon />}
             highlighted={room.captionsOn}
             onClick={room.toggleCaptions}
+          />
+          <ControlButton
+            label={room.agentVoiceOn ? "Voice on" : "Agent voice off"}
+            icon={room.agentVoiceOn ? <VoiceIcon /> : <VoiceOffIcon />}
+            active={room.agentVoiceOn}
+            onClick={room.toggleAgentVoice}
           />
           <ControlButton
             label="Script"

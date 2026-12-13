@@ -37,7 +37,16 @@ def load_model():
 
 def transcribe(model, wav_path):
     """Transcribe one utterance. Returns (text, language, segments)."""
-    kwargs = dict(beam_size=1, word_timestamps=False)
+    # initial_prompt biases decoding toward app vocabulary — without it the
+    # base model hears "Tributary AI" as "tip your DEAI" and spoken @mentions
+    # (phase 5) never match.
+    prompt = os.environ.get(
+        "CAPTION_WHISPER_PROMPT",
+        "Tributary AI. Tributary is a self-hosted studio app. ",
+    ).strip()
+    kwargs: dict = dict(beam_size=1, word_timestamps=False)
+    if prompt:
+        kwargs["initial_prompt"] = prompt
     try:
         segments, info = model.transcribe(wav_path, vad_filter=True, **kwargs)
         seg_list = list(segments)

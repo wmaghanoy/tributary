@@ -21,6 +21,7 @@ import { db } from "./db.js";
 import { newId } from "./ids.js";
 import { broadcast, type Client } from "./rooms.js";
 import { transcribeUtterance } from "./captionWorker.js";
+import { maybeSpokenMention } from "./tts.js";
 
 export const CAPTIONS_DISABLED = process.env.CAPTIONS_DISABLED === "1";
 const RMS_THRESHOLD = Number(process.env.CAPTION_RMS_THRESHOLD ?? 700);
@@ -203,6 +204,9 @@ function flushUtterance(client: Client, st: UtteranceState): void {
         atMs,
       });
       appendLiveSeg(client.sessionId, { atMs, name: client.name, text });
+      // Phase 5: a spoken "@Tributary AI ..." is a question for the agent —
+      // it answers out loud like any other mention.
+      maybeSpokenMention(client, text);
     })
     .catch((err) => {
       console.error(`[captions] transcription failed: ${err instanceof Error ? err.message : err}`);

@@ -14,6 +14,9 @@ export type ChatMessage = { from: string; name: string; text: string; at: number
 
 export type CaptionSeg = { participantId: string; name: string; text: string; atMs: number };
 
+/** Phase 5: a synthesized agent reply (base64 WAV) broadcast over the WS. */
+export type AgentAudioMsg = { audio: string; sampleRate: number; durationMs: number; at: number };
+
 export type WelcomeExtras = {
   teleprompter: string | null;
   waiting?: Peer[];
@@ -40,6 +43,7 @@ export type SignalingEvents = {
   onPeerUpload: (participantId: string, health: UploadHealth | null) => void;
   onChat: (msg: ChatMessage) => void;
   onCaption?: (seg: CaptionSeg) => void;
+  onAgentAudio?: (msg: AgentAudioMsg) => void;
   onRecordingStarted: (recordingId: string, startedAtMs: number) => void;
   onRecordingStopped: (recordingId: string, stoppedAtMs: number) => void;
   onRecordingCountdown?: (seconds: number, startsAtMs: number) => void;
@@ -221,6 +225,14 @@ export class Signaling {
           name: msg.name,
           text: msg.text,
           atMs: msg.atMs,
+        });
+        break;
+      case "agentAudio":
+        this.events.onAgentAudio?.({
+          audio: msg.audio,
+          sampleRate: msg.sampleRate,
+          durationMs: msg.durationMs,
+          at: msg.at,
         });
         break;
       case "recording-started":
