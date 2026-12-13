@@ -17,6 +17,10 @@ import { enqueue } from "./pipeline.js";
 import { queueSummary } from "./summarize.js";
 
 const WHISPER_CLI = process.env.WHISPER_CLI ?? "whisper-cli";
+// Optional: run whisper through a script instead of a native binary (e.g. a
+// faster-whisper Python wrapper). When set, it is prepended to the whisper.cpp
+// argument list, which stays unchanged.
+const WHISPER_SCRIPT = process.env.WHISPER_SCRIPT ?? "";
 const MODEL_PATH =
   process.env.WHISPER_MODEL ?? path.join(DATA_DIR, "models", "ggml-base.bin");
 const MODEL_URL =
@@ -129,7 +133,7 @@ async function transcribeRecording(transcriptId: string): Promise<void> {
       await run(process.env.FFMPEG_PATH ?? "ffmpeg", ["-y", "-i", wav, "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", wav16]);
 
       const outPrefix = path.join(DATA_DIR, "media", `${track.id}.whisper`);
-      await run(WHISPER_CLI, [
+      const whisperArgs = [
         "-m", MODEL_PATH,
         "-f", wav16,
         "-l", "auto",
@@ -137,7 +141,11 @@ async function transcribeRecording(transcriptId: string): Promise<void> {
         "-ojf", // full JSON: segment text plus token-level offsets for word timing
         "-of", outPrefix,
         "--no-prints",
-      ]);
+      ];
+      await run(
+        WHISPER_CLI,
+        WHISPER_SCRIPT ? [WHISPER_SCRIPT, ...whisperArgs] : whisperArgs
+      );
       const result = JSON.parse(fs.readFileSync(`${outPrefix}.json`, "utf8"));
       language ??= result?.result?.language ?? null;
       for (const seg of result?.transcription ?? []) {
