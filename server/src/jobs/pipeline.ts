@@ -28,7 +28,7 @@ import {
   type KeepWindow,
   type MixInput,
 } from "./ffmpeg.js";
-import { renderTranscript } from "./transcribe.js";
+import { queueTranscription, renderTranscript } from "./transcribe.js";
 import type { TranscriptSegment } from "../lib/db.js";
 
 const ASPECT_SIZES: Record<string, { w: number; h: number }> = {
@@ -285,6 +285,21 @@ export function checkRecordingComplete(recordingId: string): void {
   const status = tracks.length > 0 && tracks.every((t) => t.status === "failed") ? "failed" : "ready";
   db.prepare("UPDATE recordings SET status = ? WHERE id = ?").run(status, recordingId);
   broadcast(recording.session_id, { t: "recording-ready", recordingId, status });
+
+  // Auto-transcribe finished recordings; the transcript→summary→memory chain
+  // then runs on its own. Manual "Transcribe" stays available as a retry.
+  if (status === "ready" && process.env.AUTO_TRANSCRIBE !== "0") {
+    const existing = db
+      .prepare("SELECT id FROM transcripts WHERE recording_id = ?")
+      .get(recordingId);
+    if (!existing) {
+      try {
+        queueTranscription(recordingId, recording.session_id);
+      } catch (err) {
+        console.error(`[pipeline] auto-transcribe failed for ${recordingId}:`, err);
+      }
+    }
+  }
 }
 
 // ---- Mixed exports ----
