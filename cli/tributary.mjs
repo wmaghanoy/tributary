@@ -126,6 +126,15 @@ const HELP = {
     "enhance <trackId>": "noise reduction + loudness normalization; later mixes prefer the enhanced audio",
     "download-export <exportId> -o file [--srt captions.srt]": "download a finished export (+ caption sidecar)",
     "xml <recordingId> -o file": "Premiere/FCP XML timeline for the recording",
+    "channels <studioId>": "list the studio's channels",
+    "messages <channelId> [--limit N] [--after MS] [--before MS]": "read channel messages",
+    "send <channelId> --body \"text\"": "post a message to a channel (Discord-style, no live room needed)",
+    "memory <studioId> [--q query] [--limit N]": "read the AI's long-term memory for a studio",
+    "remember <studioId> --content \"fact\" [--category fact|decision|action|note]": "teach the AI a fact",
+    "actions <sessionId>": "list action items for a session (structured, queryable)",
+    "add-action <sessionId> --text \"follow-up\" [--owner name]": "add a manual action item",
+    "done <itemId> / undone <itemId>": "check off / reopen an action item",
+    "summarize <recordingId> [--wait]": "queue an AI summary (transcript → summary → memories → action items)",
   },
   notes: [
     "All output is JSON. Times are milliseconds on the recording timeline (same timebase as transcript/words).",
@@ -266,6 +275,95 @@ const commands = {
     if (!recordingId) fail("usage: tributary xml <recordingId> -o file");
     const target = flags.o ?? `timeline-${recordingId.slice(0, 6)}.xml`;
     out(await downloadTo(`/api/recordings/${recordingId}/xml`, target));
+  },
+
+  // ---- Expansion: channels, chat, memory, action items, summaries ----
+
+  async channels() {
+    const [studioId] = args;
+    if (!studioId) fail("usage: tributary channels <studioId>");
+    out(await api(`/api/studios/${studioId}/channels`));
+  },
+
+  async messages() {
+    const [channelId] = args;
+    if (!channelId) fail("usage: tributary messages <channelId> [--limit N] [--after MS] [--before MS]");
+    const qs = new URLSearchParams();
+    if (flags.limit) qs.set("limit", String(flags.limit));
+    if (flags.after) qs.set("after", String(flags.after));
+    if (flags.before) qs.set("before", String(flags.before));
+    const suffix = qs.toString() ? `?${qs}` : "";
+    out(await api(`/api/channels/${channelId}/messages${suffix}`));
+  },
+
+  async send() {
+    const [channelId] = args;
+    const body = flags.body ?? flags.text;
+    if (!channelId || !body) fail("usage: tributary send <channelId> --body \"message text\"");
+    out(await api(`/api/channels/${channelId}/messages`, { method: "POST", body: { body: String(body) } }));
+  },
+
+  async memory() {
+    const [studioId] = args;
+    if (!studioId) fail("usage: tributary memory <studioId> [--q query] [--limit N]");
+    const qs = new URLSearchParams();
+    if (flags.q) qs.set("q", String(flags.q));
+    if (flags.limit) qs.set("limit", String(flags.limit));
+    const suffix = qs.toString() ? `?${qs}` : "";
+    out(await api(`/api/studios/${studioId}/memory${suffix}`));
+  },
+
+  async remember() {
+    const [studioId] = args;
+    const content = flags.content ?? flags.text;
+    if (!studioId || !content) fail("usage: tributary remember <studioId> --content \"fact\" [--category fact|decision|action|note]");
+    out(
+      await api(`/api/studios/${studioId}/memory`, {
+        method: "POST",
+        body: { content: String(content), category: flags.category ?? "note" },
+      })
+    );
+  },
+
+  async actions() {
+    const [sessionId] = args;
+    if (!sessionId) fail("usage: tributary actions <sessionId>");
+    out(await api(`/api/sessions/${sessionId}/action-items`));
+  },
+
+  async "add-action"() {
+    const [sessionId] = args;
+    const text = flags.text ?? flags.body;
+    if (!sessionId || !text) fail("usage: tributary add-action <sessionId> --text \"follow-up\" [--owner name]");
+    const body = { text: String(text) };
+    if (flags.owner) body.owner = String(flags.owner);
+    out(await api(`/api/sessions/${sessionId}/action-items`, { method: "POST", body }));
+  },
+
+  async done() {
+    const [itemId] = args;
+    if (!itemId) fail("usage: tributary done <itemId>");
+    out(await api(`/api/action-items/${itemId}`, { method: "PATCH", body: { status: "done" } }));
+  },
+
+  async undone() {
+    const [itemId] = args;
+    if (!itemId) fail("usage: tributary undone <itemId>");
+    out(await api(`/api/action-items/${itemId}`, { method: "PATCH", body: { status: "open" } }));
+  },
+
+  async summarize() {
+    const [recordingId] = args;
+    if (!recordingId) fail("usage: tributary summarize <recordingId> [--wait]");
+    await api(`/api/recordings/${recordingId}/summary`, { method: "POST", body: {} });
+    if (!flags.wait) return out({ ok: true, status: "queued" });
+    for (let i = 0; i < 300; i++) {
+      const data = await api(`/api/recordings/${recordingId}/summary`).catch(() => null);
+      if (data?.summary?.status === "ready") return out({ ok: true, status: "ready", summary: data.summary });
+      if (data?.summary?.status === "failed") fail(`summary failed: ${data.summary.error}`);
+      await sleep(2000);
+    }
+    fail("timed out waiting for summary");
   },
 };
 
