@@ -231,7 +231,7 @@ export function StudioPage() {
                   </span>
                 </span>
                 <button
-                  className="shrink-0 text-xs text-gray-400 hover:text-rec"
+                  className="shrink-0 text-xs text-gray-400 hover:text-rec px-3 py-2"
                   onClick={() => void forgetMemory(m.id)}
                 >
                   Forget
